@@ -1,25 +1,34 @@
 import os
 import re
+import string
 from collections import defaultdict
 from indicnlp.tokenize import sentence_tokenize
+from indicnlp.normalize.indic_normalize import IndicNormalizerFactory
 
 # 1. Dynamically calculate paths relative to the script's location
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 
-RAW_DIR = "C:/Users/Shreni/Desktop/autosuggestion/v3/datasets/txt/MahaSent_All_Test.txt"
+RAW_DIR = "C:/Users/Shreni/Desktop/autosuggestion/v3/datasets/txt/MahaSent_All_Val.txt"
 CLEAN_DIR = os.path.join(PROJECT_ROOT, "datasets", "clean")
 LOGS_DIR = os.path.join(PROJECT_ROOT, "datasets", "logs")
 
 os.makedirs(CLEAN_DIR, exist_ok=True)
 os.makedirs(LOGS_DIR, exist_ok=True)
 
-CLEAN_FILE = os.path.join(CLEAN_DIR, "MahaSent_All_Test_Clean.txt")
-FLAGGED_FILE = os.path.join(LOGS_DIR, "flagged_test.txt")
-SIMILAR_FILE = os.path.join(LOGS_DIR, "similar_test.txt")
+CLEAN_FILE = os.path.join(CLEAN_DIR, "MahaSent_All_Val_Clean.txt")
+FLAGGED_FILE = os.path.join(LOGS_DIR, "flagged_val.txt")
+SIMILAR_FILE = os.path.join(LOGS_DIR, "similar_val.txt")
 
 SIMILARITY_THRESHOLD = 0.75
 MAX_WORD_FREQ = 250  # Stops the inverted index from bogging down on words like "आहे"
+
+# Initialize Marathi Normalizer
+factory = IndicNormalizerFactory()
+normalizer = factory.get_normalizer("mr")
+
+# Common abbreviations to protect from splitting
+ABBREVIATIONS = ["डॉ.", "प्रा.", "श्री.", "श्रीम.", "कु.", "उदा.", "सौ."]
 
 def split_into_sentences(text):
     """
@@ -29,36 +38,62 @@ def split_into_sentences(text):
     text = re.sub(r'\s+', ' ', text).strip()
     if not text:
         return []
+    
+    # NEW: Normalize ellipses (... or . . .) into a single period so it splits cleanly
+    text = re.sub(r'(?:\.\s*){2,}', '. ', text)
+    
+    # Insert space if a punctuation mark is directly attached to the next sentence's character
+    text = re.sub(r'([.!?|\u0964\u0965])([\u0900-\u097F])', r'\1 \2', text)
+    
+    # Temporarily mask abbreviations to prevent false splits
+    for i, abbr in enumerate(ABBREVIATIONS):
+        text = text.replace(abbr, f'ABBR{i}')
         
     sentences = sentence_tokenize.sentence_split(text, lang='mr')
-    return [s.strip() for s in sentences if s.strip()]
+    
+    cleaned_sentences = []
+    for s in sentences:
+        # Unmask abbreviations
+        for i, abbr in enumerate(ABBREVIATIONS):
+            s = s.replace(f'ABBR{i}', abbr)
+        
+        s = s.strip()
+        if s:
+            cleaned_sentences.append(s)
+            
+    return cleaned_sentences
 
 def clean_formatting(sentence):
-    # 1. Strip specified brackets/quotes anywhere in the sentence
-    sentence = re.sub(r'["\'\[\]{}()]', '', sentence)
+    # NEW: Normalize Marathi unicode anomalies (fixes nuktas, zero-width joiners, etc.)
+    sentence = normalizer.normalize(sentence)
     
-    # 2. Collapse multiple spaces into a single space
+    # NEW: Strict Whitelist - Remove non-Marathi chars, ALL numbers, and weird symbols.
+    # \u0900-\u0965 and \u0970-\u097F match all Devanagari chars EXCEPT digits (\u0966-\u096F)
+    sentence = re.sub(r'[^\u0900-\u0965\u0970-\u097F\s.,!?|\u0964\u0965]', '', sentence)
+    
+    # Collapse multiple spaces into a single space
     sentence = re.sub(r'\s+', ' ', sentence).strip()
     
-    # 3. Strip leading punctuation marks from the beginning of the sentence
-    # This includes: , . - _ : ; ! ? ( ) [ ] { } । | " ' and standard symbols
-    sentence = sentence.lstrip(',.-_勧;:!?()[]{}""\'\'।|•●▪*-+/\\ ')
-    
-    return sentence.strip()
+    return sentence
 
-def is_suspicious(sentence):
-    if re.search(r'[a-zA-Z]', sentence):
-        return True, "Contains English characters"
+def is_suspicious(raw_line, cleaned_sentence):
+    if not cleaned_sentence:
+        return True, "Empty sentence after cleaning"
         
-    if not sentence.endswith(('.', '?', '!', '।', '|')):
+    # Drop sentences that originally started with any punctuation or non-alphanumeric symbol
+    if raw_line[0] in string.punctuation or raw_line[0] in '।|\u0964\u0965' or re.match(r'^[^\w\s\u0900-\u097F]', raw_line):
+        return True, "Starts with punctuation"
+        
+    if not cleaned_sentence.endswith(('.', '?', '!', '।', '|', '\u0964', '\u0965')):
         return True, "Missing valid ending punctuation"
         
-    words = sentence.split()
+    words = cleaned_sentence.split()
     for word in words:
         if len(word) > 16:
             return True, f"Unnaturally long word: {word}"
             
-    if re.search(r'\.\.+', sentence) or re.search(r'\?\?+', sentence):
+    # NEW: Catch repeating punctuation even if there are spaces between them (e.g., "? ? ?")
+    if re.search(r'(?:\.\s*){2,}', cleaned_sentence) or re.search(r'(?:\?\s*){2,}', cleaned_sentence) or re.search(r'(?:!\s*){2,}', cleaned_sentence):
         return True, "Repeating punctuation"
         
     if len(words) < 3:
@@ -67,7 +102,7 @@ def is_suspicious(sentence):
     return False, ""
 
 def get_word_set(sentence):
-    cleaned = re.sub(r'[.?!\।|]', '', sentence)
+    cleaned = re.sub(r'[.?!\।|\u0964\u0965]', '', sentence)
     return set(cleaned.split())
 
 # --- FAST INVERTED INDEX SIMILARITY CHECK ---
@@ -102,8 +137,6 @@ def is_too_similar_fast(new_word_set):
 
     return False, None
 
-
-
 clean_count = 0
 flagged_count = 0
 similar_count = 0
@@ -123,18 +156,19 @@ with open(CLEAN_FILE, "w", encoding="utf-8") as clean_out, \
     raw_sentences = split_into_sentences(content)
     
     for idx, raw_line in enumerate(raw_sentences, start=1):
+        # Clean formatting strips English, numbers, and symbols
         sentence = clean_formatting(raw_line)
-        if not sentence:
-            continue
 
+        # Check for duplicates on the cleaned version
         if sentence in seen_exact:
             exact_duplicate_count += 1
             continue
         seen_exact.add(sentence)
 
-        is_bad, reason = is_suspicious(sentence)
+        # Pass both raw and cleaned to ensure leading punctuation gets caught properly
+        is_bad, reason = is_suspicious(raw_line, sentence)
         if is_bad:
-            flagged_out.write(f"[{reason}] {sentence}\n")
+            flagged_out.write(f"[{reason}] {raw_line}\n")
             flagged_count += 1
             continue
 

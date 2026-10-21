@@ -1,0 +1,4 @@
+step,epoch,loss,eval_loss,learning_rate
+20,4.0,6.1303,,0.000105
+40,8.0,5.6201,,5e-06
+40,8.0,,,
