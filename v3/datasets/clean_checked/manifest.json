@@ -1,0 +1,57 @@
+{
+  "params": {
+    "near_threshold": 90,
+    "short_chars": 25,
+    "exact_only": false
+  },
+  "counts": {
+    "train": {
+      "before": 24493,
+      "after": 24288,
+      "removed": 205
+    },
+    "val": {
+      "before": 3026,
+      "after": 3000,
+      "removed": 26
+    },
+    "test": {
+      "before": 3943,
+      "after": 3943,
+      "removed": 0
+    }
+  },
+  "leakage_before_removal": {
+    "val_vs_train": {
+      "queries": 3026,
+      "with_exact_match": 42,
+      "with_near_match": 51,
+      "with_any_match": 93,
+      "pct_with_any_match": 3.07
+    },
+    "test_vs_train": {
+      "queries": 3943,
+      "with_exact_match": 50,
+      "with_near_match": 48,
+      "with_any_match": 98,
+      "pct_with_any_match": 2.49
+    },
+    "test_vs_val": {
+      "queries": 3943,
+      "with_exact_match": 11,
+      "with_near_match": 13,
+      "with_any_match": 24,
+      "pct_with_any_match": 0.61
+    }
+  },
+  "input_sha256": {
+    "train": "d56a2ee570cb36e001002baf700665eca8c6df7abb4e9edceca09ca3e1e9b2c0",
+    "val": "09528621921d9a7d743c135371165e5dc9496205a0cd8294b04b20ce3033e9eb",
+    "test": "693bdc549dc47f67861abdb7730f829a1035848356d244d62aec9f4f18f4a7c2"
+  },
+  "output_sha256": {
+    "train": "4299920a2ea34d6435071a374d6e7ab1e86686082d9da778c406b82bfa5130d6",
+    "val": "28a96d67135b097473785f672fe101122889480ee9caf5d938ef1ac92172aab8",
+    "test": "693bdc549dc47f67861abdb7730f829a1035848356d244d62aec9f4f18f4a7c2"
+  }
+}
