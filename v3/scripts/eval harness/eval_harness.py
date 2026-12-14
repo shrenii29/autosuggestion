@@ -31,12 +31,13 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import time
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
-from common import norm_key, read_table, sha256_file
+from v3.scripts.cleanup_and_split.common import norm_key, read_table, sha256_file
 from predictors import make_predictor
 
 COVS = ("0.3", "0.5", "0.7")
@@ -125,10 +126,13 @@ def ece(d: D, bins=10):
 def build_points(sents, predictor, train_counts):
     sent, pos, rank, conf, wlen, tcount, slen, base = [], [], [], [], [], [], [], []
     n_done = 0
+    lat = []
     for si, ws in enumerate(sents):
         base.append(sum(len(w) + 1 for w in ws))
         for p in range(1, len(ws)):
+            t0 = time.perf_counter()
             cands = predictor.predict(ws[:p])
+            lat.append((time.perf_counter() - t0) * 1000)
             top = [w for w, _ in cands[:RANK_K]]
             tgt = ws[p]
             sent.append(si)
@@ -141,7 +145,7 @@ def build_points(sents, predictor, train_counts):
             n_done += 1
             if n_done % 10000 == 0:
                 print(f"  {n_done} points...", flush=True)
-    return D(sent, pos, rank, conf, wlen, tcount, slen, base)
+    return D(sent, pos, rank, conf, wlen, tcount, slen, base), lat
 
 
 # --------------------------------------------------------------------------
@@ -211,11 +215,13 @@ def cmd_run(a):
         keep = sorted(random.Random(a.seed).sample(range(len(ev)), a.max_sentences))
         ev = [ev[i] for i in keep]
         print(f"subsampled to {len(ev)} sentences (seed {a.seed})")
-    pred = make_predictor(a.predictor)
+    pred = make_predictor(a.predictor, model=a.model, adapter=a.adapter, prepend=a.prepend,
+                          beam=a.beam, max_depth=a.max_depth, max_vocab=a.max_vocab,
+                          min_count=a.min_count, fp16=a.fp16, device=a.device)
     pred.fit(train)
     tc = Counter(w for s in train for w in s)
     print(f"predictor={a.predictor} train_sentences={len(train)} eval_sentences={len(ev)}")
-    d = build_points(ev, pred, tc)
+    d, lat = build_points(ev, pred, tc)
     if len(d.rank) == 0:
         raise SystemExit("no evaluation points (need sentences with >= 2 words)")
 
@@ -237,11 +243,23 @@ def cmd_run(a):
     point = compute(d, ones_p, ones_s, taus)
     cis, _ = bootstrap(d, taus, a.boot, a.seed)
     print_report(a.name, d, point, cis, taus)
+    need = a.min_count if a.predictor == "gpt" else 1
+    reach = float((d.tcount >= need).mean())
+    print(f"\n  ceiling: only {100*reach:.1f}% of target words appear >= {need}x in --train, "
+          f"so no predictor using that vocabulary can exceed {100*reach:.1f}% Hit@k.\n"
+          f"  Use the SAME --train for every model you compare.")
+    lat_s = {"mean": float(np.mean(lat)), "p50": float(np.percentile(lat, 50)),
+             "p95": float(np.percentile(lat, 95))}
+    print(f"\n  evaluation speed per prediction (ms, this machine, NOT deployment latency): "
+          f"mean {lat_s['mean']:.1f}  p50 {lat_s['p50']:.1f}  p95 {lat_s['p95']:.1f}")
 
     meta = {"name": a.name, "predictor": a.predictor, "data": str(a.data),
             "data_sha256": sha256_file(a.data), "train": str(a.train),
             "train_sha256": sha256_file(a.train), "n_sentences": d.n_sent,
-            "n_points": int(len(d.rank)), "bootstrap": a.boot, "seed": a.seed}
+            "n_points": int(len(d.rank)), "bootstrap": a.boot, "seed": a.seed,
+            "latency_ms": lat_s,
+            "model": a.model, "adapter": a.adapter, "prepend": a.prepend,
+            "beam": a.beam, "max_depth": a.max_depth}
     (out / f"{a.name}.report.json").write_text(json.dumps(
         {"meta": meta, "taus": taus, "point": point,
          "ci95": {k: list(v) for k, v in cis.items()}}, indent=2), encoding="utf-8")
@@ -313,6 +331,16 @@ def build_parser():
     p.add_argument("--max-sentences", type=int, default=None)
     p.add_argument("--boot", type=int, default=1000)
     p.add_argument("--seed", type=int, default=13)
+    g = p.add_argument_group("only for --predictor gpt")
+    g.add_argument("--model", default=None, help="hub id or local folder (merged model)")
+    g.add_argument("--adapter", default=None, help="LoRA adapter folder (needs peft)")
+    g.add_argument("--prepend", default="", help='start token used in fine-tuning, e.g. "<|endoftext|>"')
+    g.add_argument("--beam", type=int, default=24)
+    g.add_argument("--max-depth", type=int, default=5)
+    g.add_argument("--max-vocab", type=int, default=50000)
+    g.add_argument("--min-count", type=int, default=2)
+    g.add_argument("--fp16", action="store_true")
+    g.add_argument("--device", default=None)
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("compare")
     p.add_argument("--a", required=True, help="A.points.json")

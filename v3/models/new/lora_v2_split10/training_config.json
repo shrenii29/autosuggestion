@@ -1,0 +1,13 @@
+{
+  "train": "C:\\Users\\Shreni\\Desktop\\autosuggestion\\v3\\datasets\\clean_checked\\learning_curve\\train_10pct.txt",
+  "val": "C:\\Users\\Shreni\\Desktop\\autosuggestion\\v3\\datasets\\clean_checked\\val.txt",
+  "model": "l3cube-pune/marathi-gpt",
+  "epochs": 8,
+  "r": 32,
+  "alpha": 64,
+  "lr": 0.0002,
+  "batch": 32,
+  "accum": 2,
+  "max_len": 128,
+  "train_sentences": 2428
+}

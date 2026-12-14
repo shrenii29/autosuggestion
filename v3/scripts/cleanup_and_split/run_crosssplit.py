@@ -23,5 +23,5 @@ spec.loader.exec_module(dedup)
 args = ["--train", TRAIN, "--val", VAL, "--test", TEST, "--out-dir", OUT_DIR]
 if TEXT_COL:
     args += ["--text-col", TEXT_COL]
-sys.argv = ["01_crosssplit_dedup.py"] + args
+sys.argv = ["crosssplit_dedup.py"] + args
 dedup.main()

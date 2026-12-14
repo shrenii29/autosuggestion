@@ -12,12 +12,12 @@ Compare two finished runs:  MODE="compare", COMPARE_A / COMPARE_B = their names.
 # ====== EDIT THESE ============================================================
 MODE = "dev"                        # "dev", "test" or "compare"
 PREDICTOR = "freq"                 # "freq" or "ngram"
-TRAIN = r"C:\Users\Shreni\Desktop\autosuggestion\v3\datasets\clean_checked\train.txt"   # use step1_output/train.txt if step 2 isn't done
+TRAIN = r"C:\Users\Shreni\Desktop\autosuggestion\v3\datasets\clean_checked\learning_curve\train_10pct.txt"   # use step1_output/train.txt if step 2 isn't done
 DEV = r"C:\Users\Shreni\Desktop\autosuggestion\v3\datasets\clean_checked\val.txt"
 TEST = r"C:\Users\Shreni\Desktop\autosuggestion\v3\datasets\clean_checked\test.txt"
 TEXT_COL = None                     # only for .csv/.tsv
-MAX_SENTENCES = None                # e.g. 500 for a quick trial run
-OUT_DIR = "eval_out"
+MAX_SENTENCES = 500               # e.g. 500 for a quick trial run
+OUT_DIR = "eval_out_spli10"
 COMPARE_A = "freq_test"             # names of two finished runs (for MODE="compare")
 COMPARE_B = "ngram_test"
 # ==============================================================================

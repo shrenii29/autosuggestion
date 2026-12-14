@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 from rapidfuzz import fuzz, process
 
-from common import norm_key, read_table, sha256_file, write_table
+from v3.scripts.cleanup_and_split.common import norm_key, read_table, sha256_file, write_table
 
 
 def find_pairs(q_keys, r_keys, thr, short_chars, exact_only, workers):

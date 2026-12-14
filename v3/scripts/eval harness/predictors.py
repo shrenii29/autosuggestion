@@ -98,7 +98,17 @@ class NGramPredictor:
 REGISTRY = {"freq": FreqPredictor, "ngram": NGramPredictor}
 
 
-def make_predictor(name: str):
+def make_predictor(name: str, **kw):
+    """kw is only used by 'gpt': model, adapter, prepend, beam, max_depth,
+    max_vocab, min_count, fp16, device."""
+    if name == "gpt":
+        from gpt_predictor import GPTPredictor, HFBackend      # lazy: needs torch
+        if not kw.get("model"):
+            raise SystemExit("predictor 'gpt' needs --model (hub id or local folder)")
+        be = HFBackend(kw["model"], adapter=kw.get("adapter"), device=kw.get("device"),
+                       fp16=kw.get("fp16", False), prepend=kw.get("prepend", ""))
+        return GPTPredictor(be, beam=kw.get("beam", 24), max_depth=kw.get("max_depth", 5),
+                            max_vocab=kw.get("max_vocab", 50000), min_count=kw.get("min_count", 2))
     if name not in REGISTRY:
-        raise SystemExit(f"unknown predictor '{name}'. Available: {sorted(REGISTRY)}")
+        raise SystemExit(f"unknown predictor '{name}'. Available: {sorted(REGISTRY) + ['gpt']}")
     return REGISTRY[name]()
